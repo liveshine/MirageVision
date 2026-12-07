@@ -17,6 +17,7 @@ concurrency:
 
 env:
   CACTUS_REVISION: 1a028f5a3972b67dd8d8752f882113d475e7ec4c
+  ANDROID_NDK_VERSION: 30.0.16248370
 
 jobs:
   android-apk:
@@ -35,9 +36,15 @@ jobs:
           test -s MirageVision-Android.zip
           unzip -t MirageVision-Android.zip
           unzip -q MirageVision-Android.zip -d workspace
-          test -f workspace/MirageVision-Android/settings.gradle.kts
-          test -f workspace/MirageVision-Android/app/src/main/cpp/native-lib.cpp
-          test -f workspace/MirageVision-Android/app/src/main/java/com/miragevision/MainActivity.kt
+          project="workspace/MirageVision-Android"
+          test -f "$project/settings.gradle.kts"
+          test -f "$project/app/src/main/cpp/native-lib.cpp"
+          test -f "$project/app/src/main/java/com/miragevision/MainActivity.kt"
+
+          # The upstream Android ARMv7 static library references libc++'s
+          # __hash_memory symbol, which is provided by NDK r30, not r27/r28.
+          sed -i "s/ndkVersion = \"27.2.12479018\"/ndkVersion = \"$ANDROID_NDK_VERSION\"/" "$project/app/build.gradle.kts"
+          grep -F "ndkVersion = \"$ANDROID_NDK_VERSION\"" "$project/app/build.gradle.kts"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -45,7 +52,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # v4 no longer requests Google's removed "tools" SDK package.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
@@ -58,7 +64,7 @@ jobs:
           sdkmanager --install \
             "platforms;android-35" \
             "build-tools;35.0.0" \
-            "ndk;27.2.12479018" \
+            "ndk;$ANDROID_NDK_VERSION" \
             "cmake;3.22.1"
 
       - name: Download and verify official Cactus Android libraries
