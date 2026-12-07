@@ -1,0 +1,65 @@
+name: Build Mirage Vision APK from uploaded ZIP
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CACTUS_REVISION: 1a028f5a3972b67dd8d8752f882113d475e7ec4c
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract app project
+        run: unzip -q MirageVision-Android.zip -d workspace
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Download official Cactus Android native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="workspace/MirageVision-Android/app/src/main/cpp/prebuilt"
+          base="https://huggingface.co/Cactus-Compute/cactus/resolve/${CACTUS_REVISION}/releases/4.0.0"
+          mkdir -p "$app/include" "$app/arm64-v8a" "$app/armeabi-v7a"
+          curl -fL --retry 5 --retry-all-errors "$base/android-arm64/cactus.h" -o "$app/include/cactus.h"
+          curl -fL --retry 5 --retry-all-errors "$base/android-arm64/libcactus.a" -o "$app/arm64-v8a/libcactus.a"
+          curl -fL --retry 5 --retry-all-errors "$base/android-armv7/libcactus.a" -o "$app/armeabi-v7a/libcactus.a"
+          test "$(wc -c < "$app/arm64-v8a/libcactus.a")" -gt 1000000
+          test "$(wc -c < "$app/armeabi-v7a/libcactus.a")" -gt 1000000
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        working-directory: workspace/MirageVision-Android
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mirage-Vision-debug-APK
+          path: workspace/MirageVision-Android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+          
